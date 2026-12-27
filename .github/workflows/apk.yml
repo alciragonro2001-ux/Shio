@@ -14,7 +14,20 @@ jobs:
         with: { distribution: temurin, java-version: 17 }
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: "8.10.2" }
+      - name: Encontrar el proyecto (descomprime el zip si hace falta)
+        run: |
+          set -euo pipefail
+          if [ ! -f settings.gradle.kts ]; then
+            z=$(ls *.zip 2>/dev/null | head -n1 || true)
+            if [ -n "${z:-}" ]; then echo "Descomprimiendo $z"; unzip -o -q "$z"; fi
+          fi
+          f=$(find . -name settings.gradle.kts -not -path '*/build/*' | head -n1 || true)
+          if [ -z "$f" ]; then echo "No encontre settings.gradle.kts en el repo"; exit 1; fi
+          dir=$(dirname "$f")
+          echo "PROJ=$dir" >> "$GITHUB_ENV"
+          echo "Proyecto en: $dir"
       - name: Bajar los motores de voz
+        working-directory: ${{ env.PROJ }}
         run: |
           set -euo pipefail
           baja() { curl -fL --retry 5 --retry-delay 5 --retry-all-errors -o "$2" "$1"; }
@@ -29,6 +42,7 @@ jobs:
           test -d app/src/main/assets/oido/am
           test "$(stat -c %s app/src/main/assets/voces.onnx)" -gt 20000000
       - name: Bajar el motor 3D (queda dentro de la app, sin internet)
+        working-directory: ${{ env.PROJ }}
         run: |
           set -euo pipefail
           baja() { curl -fL --retry 5 --retry-delay 5 --retry-all-errors -o "$2" "$1"; }
@@ -40,11 +54,13 @@ jobs:
           test "$(stat -c %s app/src/main/assets/motor/three.min.js)" -gt 400000
           test "$(stat -c %s app/src/main/assets/motor/GLTFLoader.js)" -gt 40000
       - name: Construir
+        working-directory: ${{ env.PROJ }}
         run: gradle --no-daemon :app:assembleRelease
       - name: Publicar en Releases
+        working-directory: ${{ env.PROJ }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           V=1.0.${{ github.run_number }}
           cp app/build/outputs/apk/release/app-release.apk "Shio-$V.apk"
-          gh release create "v$V" "Shio-$V.apk" --title "Shio $V" --notes "Descarga el archivo .apk y ábrelo en tu teléfono."
+          gh release create "v$V" "Shio-$V.apk" --title "Shio $V" --notes "Descarga el archivo .apk y abrelo en tu telefono."
